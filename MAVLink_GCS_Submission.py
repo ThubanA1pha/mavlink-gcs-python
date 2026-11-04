@@ -2099,14 +2099,22 @@ class GCSMap(tk.Tk):
                 return zone
         return None
 
-    def _evaluate_avoidance(self, trigger_source, current_pos, intended_target, alt):
+    def _evaluate_avoidance(self, trigger_source, current_pos, intended_target, alt,
+                            policy=None):
         """
-        회피 판단 단일 진입점. self.avoidance_action_setting에 따라 5종 정책으로 분기한다.
+        회피 판단 단일 진입점. 회피 정책(5종)에 따라 분기한다.
 
         trigger_source : "GUIDED_CLICK" | "RISK_REPLAN" | "MANUAL_RC" | "AUTO_MISSION_EXPAND"
+                         | "ZONE_BREACH"
         current_pos    : (lat, lon)
         intended_target: (lat, lon) — 회피가 없었다면 원래 가려던 목표
         alt            : 비행 고도
+        policy         : 이번 판단에만 적용할 정책. None이면 운용자 설정
+                         (self.avoidance_action_setting)을 따른다.
+                         작업 스레드가 공유 설정값을 잠시 바꿨다 되돌리면
+                         그 사이 다른 스레드의 판단이 엉뚱한 정책을 읽거나,
+                         되돌릴 때 운용자가 바꾼 설정을 덮어쓸 수 있으므로
+                         강제 정책은 반드시 이 인자로 넘긴다.
 
         반환:
           {"action": "DIRECT"}
@@ -2130,7 +2138,8 @@ class GCSMap(tk.Tk):
         if not crosses:
             return {"action": "DIRECT"}
 
-        policy = self.avoidance_action_setting
+        if policy is None:
+            policy = self.avoidance_action_setting
 
         if policy == AVOIDANCE_ACTION_REPORT_ONLY:
             self.log_safety_event("ZONE_APPROACH", "WARNING",
@@ -2559,13 +2568,12 @@ class GCSMap(tk.Tk):
         if not self.no_fly_zones:
             return [(la, lo, al) for (la, lo, al) in wps]
 
-        saved_policy = self.avoidance_action_setting
-        self.avoidance_action_setting = AVOIDANCE_ACTION_REROUTE
-
         out = []
         prev = (self.d_lat, self.d_lon)
         for (la, lo, al) in wps:
-            decision = self._evaluate_avoidance("AUTO_MISSION_EXPAND", prev, (la, lo), al)
+            decision = self._evaluate_avoidance(
+                "AUTO_MISSION_EXPAND", prev, (la, lo), al,
+                policy=AVOIDANCE_ACTION_REROUTE)
             if decision["action"] == "REROUTE":
                 for (wla, wlo) in decision["waypoints"][1:]:
                     out.append((wla, wlo, al))
@@ -2575,7 +2583,6 @@ class GCSMap(tk.Tk):
             out.append((la, lo, al))
             prev = (la, lo)
 
-        self.avoidance_action_setting = saved_policy
         return out
 
     def upload_and_run_mission(self):
@@ -3146,10 +3153,9 @@ class GCSMap(tk.Tk):
         # A* 경로계획은 수십 ms 걸릴 수 있어 UI를 막지 않도록 워커 스레드에서 수행한다.
         # 위험상황은 운용자 회피정책과 무관하게 항상 Rally/홈 귀환을 시도한다.
         def _worker():
-            saved_policy = self.avoidance_action_setting
-            self.avoidance_action_setting = AVOIDANCE_ACTION_RTL_RALLY
-            decision = self._evaluate_avoidance("RISK_REPLAN", start, goal, alt)
-            self.avoidance_action_setting = saved_policy
+            decision = self._evaluate_avoidance(
+                "RISK_REPLAN", start, goal, alt,
+                policy=AVOIDANCE_ACTION_RTL_RALLY)
 
             # 기존 미션 중단(회피 복귀 상태도 함께 리셋됨)
             self.run_on_ui(self.stop_mission)
@@ -3198,16 +3204,13 @@ class GCSMap(tk.Tk):
 
         def _worker():
             # 1) 우선 Rally/홈 귀환 경로를 시도(정책 무관 강제)
-            saved_policy = self.avoidance_action_setting
             try:
-                self.avoidance_action_setting = AVOIDANCE_ACTION_RTL_RALLY
                 decision = self._evaluate_avoidance(
-                    "ZONE_BREACH", start, goal, alt)
+                    "ZONE_BREACH", start, goal, alt,
+                    policy=AVOIDANCE_ACTION_RTL_RALLY)
             except Exception as error:
                 print("[ZONE BREACH AVOID ERROR]", error)
                 decision = {"action": "FAILED", "reason": str(error)}
-            finally:
-                self.avoidance_action_setting = saved_policy
 
             self.run_on_ui(self.stop_mission)
 

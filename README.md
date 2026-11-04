@@ -126,6 +126,8 @@ ArduPilot SITL 또는 Mission Planner SITL 환경과 MAVLink로 연결하여 드
 
 ```bash
 python test_path_planner.py
+```
+
 ---
 
 ## 프로젝트 구조
@@ -136,15 +138,22 @@ mavlink-gcs-python/
 ├─ path_planner.py
 ├─ test_path_planner.py
 ├─ README.md
-├─ USER_MANUAL.md
+├─ 사용설명서.md
 ├─ requirements.txt
 ├─ drone.png
 ├─ target.png
+├─ docs/
+│  ├─ ARCHITECTURE.md
+│  ├─ DEMO_GUIDE.md
+│  └─ SITL_SETUP.md
+├─ examples/
+│  └─ sample_mission.json
 └─ .gitignore
+```
 
 ## 추가 문서
 
-- [사용자 설명서](USER_MANUAL.md)
+- [사용자 설명서](사용설명서.md)
 - [SITL 실행 가이드](docs/SITL_SETUP.md)
 - [데모 시나리오 가이드](docs/DEMO_GUIDE.md)
 - [시스템 구조 문서](docs/ARCHITECTURE.md)
